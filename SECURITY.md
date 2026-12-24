@@ -1,5 +1,7 @@
 # Security policy
 
+Supported version: 0.1.x, the latest release receives fixes.
+
 Report a security issue privately through the [GitHub security advisory page](https://github.com/gouveatech/notifications/security/advisories/new). Do not put credentials, production payloads or customer data in an issue.
 
 Templates are logic-free and substitute values once, with HTML escaping, URL encoding of link values and an allowlist for action links. In-app items are plain text. Webhook destinations come from endpoints the application registers per tenant, pass the `gouveatech/webhook` anti-SSRF policy and are signed. Queue messages carry notification data, the recipient and the channel only (no rendered content, credentials or objects) and are re-validated by the handler. Events, logs, exceptions and ledger rows contain identifiers and reason codes only.

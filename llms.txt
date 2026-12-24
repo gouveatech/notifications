@@ -1,6 +1,6 @@
 # GouveaTech Notifications
 
-> PHP 8.1–8.5 multichannel notifications for the GouveaTech Framework: email (gouveatech/mailer), persistent in-app inbox, signed webhooks with anti-SSRF policy (gouveatech/webhook) and custom channels; synchronous or queued (gouveatech/queues, consumed by gouveatech/workers); preferences, i18n templates and tenant isolation. 0.1.0 candidate (`gouveatech/notifications`), requires only gouveatech/core.
+> PHP 8.1–8.5 multichannel notifications for the GouveaTech Framework: email (gouveatech/mailer), persistent in-app inbox, signed webhooks with anti-SSRF policy (gouveatech/webhook) and custom channels; synchronous or queued (gouveatech/queues, consumed by gouveatech/workers); preferences, i18n templates and tenant isolation. Version 0.1.0 (`gouveatech/notifications`), requires only gouveatech/core.
 
 - [README](README.md): installation, quick start, channels, preferences, templates, queued delivery, guarantees, tenants, limits.
 - [Architecture](docs/ARCHITECTURE.md): deliverer, ledger states, queue mapping, persistence, operations.

@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased — 0.1.0 candidate
+## 0.1.0 — 2026-12-24
 
-Candidate for the first release, pending independent audit.
+First stable release. Implementation GT-FRAMEWORK-047; independent audit GT-FRAMEWORK-050 approved functional commit `3fa3996`. See [docs/RELEASE-NOTES-v0.1.0.md](docs/RELEASE-NOTES-v0.1.0.md).
 
 - Added immutable `Notification`, `NotificationRecipient`, `NotificationMessage`, `TenantRef`, outcomes, results and reports, with deterministic delivery IDs.
 - Added `NotificationDispatcher` (synchronous) and `NotificationDeliverer` with routing, preferences, templates, a delivery ledger, observers and a tenant guard.
