@@ -236,7 +236,8 @@ $statuses = [];
 while (($result = $queue->processNext('notifications')) !== null) {
     $statuses[] = $result->status->value;
 }
-$check('in-app delivered, the busy channel retried once then delivered', $statuses === ['completed', 'retry_scheduled', 'completed'] && $flaky->calls === 2);
+sort($statuses); // messages of equal priority and time are reserved in queue order, not in a fixed order
+$check('in-app delivered, the busy channel retried once then delivered', $statuses === ['completed', 'completed', 'retry_scheduled'] && $flaky->calls === 2);
 
 // 7. Translated templates: the recipient's locale picks the catalog, with a fallback.
 $translator = new Translator(new ArrayCatalogLoader([
