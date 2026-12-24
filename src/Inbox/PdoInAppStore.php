@@ -13,6 +13,7 @@ use GouveaTech\Notifications\NotificationPriority;
 use GouveaTech\Notifications\Persistence\Dialect;
 use GouveaTech\Notifications\TenantRef;
 use GouveaTech\Notifications\Validation\JsonData;
+use GouveaTech\Notifications\Validation\Text;
 use PDO;
 
 /**
@@ -38,7 +39,8 @@ final class PdoInAppStore implements InAppStoreInterface
 
     public function add(InAppNotification $notification): bool
     {
-        return Dialect::retrying(fn (): bool => Dialect::run($this->pdo, $this->dialect->insertIgnore($this->table, self::COLUMNS, 'id'), [
+        self::validateForStorage($notification);
+        $parameters = [
             'id' => $notification->id,
             'tenant_key' => TenantRef::key($notification->owner->tenant),
             'recipient_id' => $notification->owner->recipientId,
@@ -54,7 +56,35 @@ final class PdoInAppStore implements InAppStoreInterface
             'read_at' => self::ms($notification->readAt),
             'archived_at' => self::ms($notification->archivedAt),
             'expires_at' => self::ms($notification->expiresAt),
-        ])->rowCount() === 1);
+        ];
+        try {
+            $statement = Dialect::retrying(fn (): \PDOStatement => Dialect::run($this->pdo,
+                $this->dialect->driver === 'mysql' ? $this->dialect->insert($this->table, self::COLUMNS) : $this->dialect->insertIgnore($this->table, self::COLUMNS, 'id'),
+                $parameters));
+        } catch (StoreException $e) {
+            if ($this->dialect->driver === 'mysql' && Dialect::isMysqlDuplicateKey($e)) {
+                return false;
+            }
+            throw $e;
+        }
+
+        return $statement->rowCount() === 1;
+    }
+
+    private static function validateForStorage(InAppNotification $notification): void
+    {
+        if (preg_match('/\A[a-f0-9]{32}\z/D', $notification->id) !== 1
+            || preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/D', $notification->notificationId) !== 1) {
+            throw new \GouveaTech\Notifications\Exception\InvalidNotificationException('Stored notification identifiers are invalid.');
+        }
+        Text::name($notification->type, 'Notification type');
+        Text::name($notification->category, 'Notification category');
+        Text::line($notification->title, 800, 'Inbox title');
+        Text::block($notification->body, NotificationMessage::MAX_TEXT_BYTES, 'Inbox body');
+        if ($notification->actionUrl !== null) {
+            Text::line($notification->actionUrl, 2048, 'Inbox action URL');
+        }
+        JsonData::validate($notification->data, NotificationMessage::MAX_DATA_BYTES, 'Inbox data');
     }
 
     public function find(InboxOwner $owner, string $id, DateTimeImmutable $now): ?InAppNotification

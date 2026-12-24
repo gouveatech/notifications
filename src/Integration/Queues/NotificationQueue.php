@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GouveaTech\Notifications\Integration\Queues;
 
 use GouveaTech\Notifications\Exception\ConfigurationException;
+use GouveaTech\Notifications\Contract\NotificationEnvelopeAuthenticatorInterface;
 use GouveaTech\Notifications\NotificationDeliverer;
 use GouveaTech\Notifications\NotificationDispatcher;
 use GouveaTech\Notifications\Notification;
@@ -34,6 +35,7 @@ final class NotificationQueue
     public function __construct(
         private readonly QueueInterface $queue,
         private readonly NotificationDeliverer $deliverer,
+        private readonly NotificationEnvelopeAuthenticatorInterface $authenticator,
         private readonly string $queueName = 'notifications',
         private readonly string $handler = self::DEFAULT_HANDLER,
         private readonly int $maxRecipients = 100,
@@ -66,7 +68,7 @@ final class NotificationQueue
                 }
                 $envelope = new NotificationEnvelope($notification, $recipient, $decision->channel);
                 $deliveryId = $envelope->deliveryId();
-                $receipt = $this->queue->dispatch(new Message($this->handler, $envelope->toArray(), $this->queueName,
+                $receipt = $this->queue->dispatch(new Message($this->handler, $envelope->toArray($this->authenticator), $this->queueName,
                     $notification->priority->queuePriority(), null, ['delivery_id' => $deliveryId, 'channel' => $decision->channel],
                     $tenant, 'gtn-' . $deliveryId));
                 $queued[] = new QueuedDelivery($deliveryId, $recipient->id, $decision->channel, $receipt->messageId, $receipt->duplicate);

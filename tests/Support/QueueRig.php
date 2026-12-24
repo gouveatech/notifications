@@ -13,6 +13,7 @@ use GouveaTech\Notifications\ChannelRegistry;
 use GouveaTech\Notifications\Contract\NotificationChannelInterface;
 use GouveaTech\Notifications\Integration\Multitenant\ScopeTenantGuard;
 use GouveaTech\Notifications\Integration\Queues\DeliverNotificationHandler;
+use GouveaTech\Notifications\Integration\Queues\HmacNotificationEnvelopeAuthenticator;
 use GouveaTech\Notifications\Integration\Queues\NotificationQueue;
 use GouveaTech\Notifications\Ledger\PdoDeliveryLedger;
 use GouveaTech\Notifications\NotificationDeliverer;
@@ -55,6 +56,8 @@ final class QueueRig
 
     public readonly NotificationQueue $notifications;
 
+    public readonly HmacNotificationEnvelopeAuthenticator $envelopeAuthenticator;
+
     public readonly PdoDeliveryLedger $ledger;
 
     public readonly PdoPreferenceStore $preferences;
@@ -76,9 +79,10 @@ final class QueueRig
         $this->ledger = new PdoDeliveryLedger($this->pdo);
         $this->preferences = new PdoPreferenceStore($this->pdo, 'gtn_', $this->clock);
         $this->observer = new RecordingObserver();
+        $this->envelopeAuthenticator = new HmacNotificationEnvelopeAuthenticator('synthetic-notification-queue-key-for-tests-0123456789');
         $this->deliverer = new NotificationDeliverer(new ChannelRegistry($channels), (new TemplateRegistry())->register('order.shipped', '*', Scenario::template()),
             $this->preferences, $this->ledger, new ObserverDispatcher([$this->observer]), $this->clock, ['pt-BR'], 300, true, new ScopeTenantGuard($this->scope));
-        $handler = new DeliverNotificationHandler($this->deliverer, $uncertainToDeadLetter);
+        $handler = new DeliverNotificationHandler($this->deliverer, $this->envelopeAuthenticator, $uncertainToDeadLetter);
         $resolver = new class ($handler) implements HandlerResolverInterface {
             public function __construct(private readonly JobHandlerInterface $handler)
             {
@@ -93,7 +97,7 @@ final class QueueRig
         $pipeline = new JobMiddlewarePipeline([new CoreExecutionMiddleware($this->container), new TenantContextMiddleware($this->scope, $registry)]);
         $processor = new QueueProcessor($this->driver, $resolver, new ExponentialRetryPolicy(3, 10, 60, 0.0), $pipeline, $this->clock, 120);
         $this->queue = new Dispatcher($this->driver, $processor, $this->clock);
-        $this->notifications = new NotificationQueue($this->queue, $this->deliverer);
+        $this->notifications = new NotificationQueue($this->queue, $this->deliverer, $this->envelopeAuthenticator);
     }
 
     /**

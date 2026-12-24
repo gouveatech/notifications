@@ -86,13 +86,14 @@ Runnable examples with synthetic data: [examples/demo.php](examples/demo.php) (e
 ## Asynchronous delivery
 
 ```php
-$queue = new NotificationQueue($queuesDispatcher, $deliverer);          // gouveatech/queues QueueInterface
+$queueAuthenticator = new HmacNotificationEnvelopeAuthenticator($queueSigningKey); // shared 32+ byte secret from your secret store
+$queue = new NotificationQueue($queuesDispatcher, $deliverer, $queueAuthenticator); // gouveatech/queues QueueInterface
 $report = $queue->queue($notification, $recipients);                  // one queue message per recipient × channel
 // in the worker process:
-$handler = new DeliverNotificationHandler($deliverer);                 // registered as "notifications.deliver"
+$handler = new DeliverNotificationHandler($deliverer, $queueAuthenticator); // registered as "notifications.deliver"
 ```
 
-Each message carries only the notification data, the recipient and the channel (no rendered content, no credentials, no objects), the tenant identity, the notification priority and the idempotency key `gtn-<delivery id>`. The handler re-validates the payload (an altered recipient or channel changes the delivery ID and is refused), checks the tenant against the job's tenant scope and maps outcomes to Queues: accepted or skipped completes the job; a retryable failure is retried by the Queues retry policy for that channel alone; a permanent failure, an invalid payload or a tenant mismatch goes to the dead-letter queue; an uncertain outcome goes to the dead-letter queue (or is acknowledged with `uncertainToDeadLetter: false`), never retried automatically. Run consumers with `gouveatech/workers`; see [examples/worker.php](examples/worker.php).
+Each message carries only the notification data, the recipient and the channel (no rendered content, credentials or objects), the tenant identity, the notification priority, the idempotency key `gtn-<delivery id>` and an HMAC-SHA256 signature over the complete version 2 payload. Producer and every worker must receive the same secret of at least 32 bytes from the application's secret store; rotate it after old messages drain, or deploy a dual-key verifier to all workers before producers switch keys. The handler authenticates the complete payload before parsing it, checks the tenant against the job's tenant scope and maps outcomes to Queues: accepted or skipped completes the job; a retryable failure is retried by the Queues retry policy for that channel alone; a permanent failure, an invalid payload or a tenant mismatch goes to the dead-letter queue; an uncertain outcome goes to the dead-letter queue (or is acknowledged with `uncertainToDeadLetter: false`), never retried automatically. Run consumers with `gouveatech/workers`; see [examples/worker.php](examples/worker.php).
 
 ## Delivery guarantees
 

@@ -30,6 +30,7 @@ use GouveaTech\Notifications\Inbox\InboxOwner;
 use GouveaTech\Notifications\Inbox\PdoInAppStore;
 use GouveaTech\Notifications\Integration\Multitenant\ScopeTenantGuard;
 use GouveaTech\Notifications\Integration\Queues\DeliverNotificationHandler;
+use GouveaTech\Notifications\Integration\Queues\HmacNotificationEnvelopeAuthenticator;
 use GouveaTech\Notifications\Integration\Queues\NotificationQueue;
 use GouveaTech\Notifications\Ledger\PdoDeliveryLedger;
 use GouveaTech\Notifications\Notification;
@@ -74,7 +75,10 @@ $deliverer = new NotificationDeliverer(
     new PdoDeliveryLedger($pdo), // shared by every worker: the idempotency record
     tenantGuard: new ScopeTenantGuard($scope),
 );
-$resolver = new class (new DeliverNotificationHandler($deliverer)) implements HandlerResolverInterface {
+$queueKey = getenv('GTN_NOTIFICATION_QUEUE_KEY');
+// This fallback is only for the local example. Production producers and workers must read one shared secret from a secret store.
+$queueAuthenticator = new HmacNotificationEnvelopeAuthenticator(is_string($queueKey) && $queueKey !== '' ? $queueKey : 'demo-only-notification-queue-key-0123456789');
+$resolver = new class (new DeliverNotificationHandler($deliverer, $queueAuthenticator)) implements HandlerResolverInterface {
     public function __construct(private readonly JobHandlerInterface $handler)
     {
     }
@@ -89,7 +93,7 @@ $retry = new ExponentialRetryPolicy(5, 10, 300, 0.2);
 
 // The web request side: queue inside the tenant's validated scope.
 $driver = new PdoQueueDriver($pdo);
-$queue = new NotificationQueue(new Dispatcher($driver, new QueueProcessor($driver, $resolver, $retry, $pipeline, new SystemClock(), 60), new SystemClock()), $deliverer);
+$queue = new NotificationQueue(new Dispatcher($driver, new QueueProcessor($driver, $resolver, $retry, $pipeline, new SystemClock(), 60), new SystemClock()), $deliverer, $queueAuthenticator);
 $context = TenantContext::fromArray(['version' => 1, 'tenant_id' => $tenant->toArray()], $registry);
 $scope->run($context, static function () use ($queue, $tenant): void {
     foreach (['F-2026-001', 'F-2026-002'] as $number) {

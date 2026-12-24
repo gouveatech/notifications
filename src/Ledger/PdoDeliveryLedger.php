@@ -43,15 +43,15 @@ final class PdoDeliveryLedger implements DeliveryLedgerInterface
         $until = $nowMs + LedgerRules::claimMilliseconds($claimSeconds);
         for ($round = 0; $round < 5; ++$round) {
             $token = bin2hex(random_bytes(16));
-            $inserted = Dialect::run($this->pdo, $this->dialect->insertIgnore($this->table,
+            Dialect::run($this->pdo, $this->dialect->insertIgnore($this->table,
                 ['delivery_id', 'state', 'token', 'claimed_until', 'attempts', 'reason', 'reference', 'updated_at'], 'delivery_id'), [
                 'delivery_id' => $deliveryId, 'state' => LedgerState::SENDING->value, 'token' => $token, 'claimed_until' => $until,
                 'attempts' => 1, 'reason' => null, 'reference' => null, 'updated_at' => $nowMs,
-            ])->rowCount();
-            if ($inserted === 1) {
+            ]);
+            $row = $this->row($deliveryId);
+            if ($row !== null && $row['state'] === LedgerState::SENDING && hash_equals($token, $row['token'])) {
                 return new DeliveryClaim(ClaimResult::CLAIMED, $token, 1);
             }
-            $row = $this->row($deliveryId);
             if ($row === null) {
                 continue; // reopened between the insert and the read: try the insert again
             }

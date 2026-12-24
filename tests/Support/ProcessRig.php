@@ -25,6 +25,7 @@ use GouveaTech\Notifications\Contract\NotificationChannelInterface;
 use GouveaTech\Notifications\Inbox\PdoInAppStore;
 use GouveaTech\Notifications\Integration\Multitenant\ScopeTenantGuard;
 use GouveaTech\Notifications\Integration\Queues\DeliverNotificationHandler;
+use GouveaTech\Notifications\Integration\Queues\HmacNotificationEnvelopeAuthenticator;
 use GouveaTech\Notifications\Integration\Queues\NotificationQueue;
 use GouveaTech\Notifications\Ledger\PdoDeliveryLedger;
 use GouveaTech\Notifications\NotificationDeliverer;
@@ -69,6 +70,8 @@ final class ProcessRig
 {
     public const SECRET = 'synthetic-webhook-secret-for-the-test-suite-0123456789';
 
+    private const QUEUE_KEY = 'synthetic-notification-queue-key-for-tests-0123456789';
+
     public const QUEUE = 'notifications';
 
     /** A worker holds the "slow" channel's send this long, so the test can kill it mid-send. */
@@ -86,6 +89,11 @@ final class ProcessRig
     public static function context(TenantRef $tenant): TenantContext
     {
         return TenantContext::fromArray(['version' => 1, 'tenant_id' => $tenant->toArray()], self::registry());
+    }
+
+    public static function envelopeAuthenticator(): HmacNotificationEnvelopeAuthenticator
+    {
+        return new HmacNotificationEnvelopeAuthenticator(self::QUEUE_KEY);
     }
 
     public static function store(string $spec): PDO
@@ -174,12 +182,13 @@ final class ProcessRig
         $scope = new TenantScope();
         $deliverer = self::deliverer($pdo, $prefix, 1, 1, sys_get_temp_dir(), $clock, $scope);
         $driver = self::queueDriver($pdo, $prefix, $queueKind, $namespace);
-        $resolver = self::resolver(new DeliverNotificationHandler($deliverer));
+        $authenticator = self::envelopeAuthenticator();
+        $resolver = self::resolver(new DeliverNotificationHandler($deliverer, $authenticator));
         $processor = new QueueProcessor($driver, $resolver, new ExponentialRetryPolicy(3, 1, 1, 0.0),
             new JobMiddlewarePipeline([new CoreExecutionMiddleware(new Container()), new TenantContextMiddleware($scope, self::registry())]), $clock, 60);
         $queue = new Dispatcher($driver, $processor, $clock);
 
-        return new ProducerRig(new NotificationQueue($queue, $deliverer), $scope, $driver);
+        return new ProducerRig(new NotificationQueue($queue, $deliverer, $authenticator), $scope, $driver);
     }
 
     /**
@@ -208,7 +217,7 @@ final class ProcessRig
                 return ProcessRig::queueDriver(ProcessRig::store($this->store), $this->prefix, $this->kind, $this->namespace);
             }
         };
-        $factory = new WorkerFactory($connections, self::resolver(new DeliverNotificationHandler($deliverer)), new ExponentialRetryPolicy(3, 1, 1, 0.0),
+        $factory = new WorkerFactory($connections, self::resolver(new DeliverNotificationHandler($deliverer, self::envelopeAuthenticator())), new ExponentialRetryPolicy(3, 1, 1, 0.0),
             new JobMiddlewarePipeline([new CoreExecutionMiddleware(new Container()), new TenantContextMiddleware($scope, self::registry())]),
             new WorkerRuntime($clock), [new TenantScopeGuard($scope)]);
         $worker = $factory->create(new WorkerOptions([self::QUEUE], leaseSeconds: 120, maxRuntimeSeconds: 120, maxIdleSeconds: 3,

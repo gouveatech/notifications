@@ -6,6 +6,7 @@ namespace GouveaTech\Notifications\Integration\Queues;
 
 use GouveaTech\Notifications\DeliveryStatus;
 use GouveaTech\Notifications\Exception\ConfigurationException;
+use GouveaTech\Notifications\Contract\NotificationEnvelopeAuthenticatorInterface;
 use GouveaTech\Notifications\Exception\InvalidNotificationException;
 use GouveaTech\Notifications\Exception\TenantMismatchException;
 use GouveaTech\Notifications\NotificationDeliverer;
@@ -32,7 +33,11 @@ use GouveaTech\Queues\JobContext;
  */
 final class DeliverNotificationHandler implements JobHandlerInterface
 {
-    public function __construct(private readonly NotificationDeliverer $deliverer, private readonly bool $uncertainToDeadLetter = true)
+    public function __construct(
+        private readonly NotificationDeliverer $deliverer,
+        private readonly NotificationEnvelopeAuthenticatorInterface $authenticator,
+        private readonly bool $uncertainToDeadLetter = true,
+    )
     {
         if (!$deliverer->hasLedger()) {
             throw new ConfigurationException('Queued notifications need a delivery ledger shared by every worker.');
@@ -42,7 +47,7 @@ final class DeliverNotificationHandler implements JobHandlerInterface
     public function handle(JobContext $context, array $payload): void
     {
         try {
-            $envelope = NotificationEnvelope::fromArray($payload);
+            $envelope = NotificationEnvelope::fromArray($payload, $this->authenticator);
         } catch (InvalidNotificationException) {
             throw new PermanentDeliveryException('payload_invalid', 'unknown');
         }

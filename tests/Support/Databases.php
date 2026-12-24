@@ -25,7 +25,8 @@ final class Databases
         return $pdo;
     }
 
-    public static function service(string $driver): PDO
+    /** @param array<int, mixed> $options */
+    public static function service(string $driver, array $options = []): PDO
     {
         $prefix = 'NOTIFICATIONS_TEST_' . strtoupper($driver) . '_';
         $dsn = getenv($prefix . 'DSN');
@@ -35,7 +36,8 @@ final class Databases
         $user = getenv($prefix . 'USER');
         $password = getenv($prefix . 'PASSWORD');
 
-        return new PDO($dsn, is_string($user) ? $user : null, is_string($password) ? $password : null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        return new PDO($dsn, is_string($user) ? $user : null, is_string($password) ? $password : null,
+            array_replace([PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION], $options));
     }
 
     public static function prefix(): string

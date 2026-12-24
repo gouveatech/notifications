@@ -10,6 +10,7 @@ use GouveaTech\Notifications\Exception\ConfigurationException;
 use GouveaTech\Notifications\Integration\Queues\DeliverNotificationHandler;
 use GouveaTech\Notifications\Integration\Queues\DeliveryDeferredException;
 use GouveaTech\Notifications\Integration\Queues\NotificationEnvelope;
+use GouveaTech\Notifications\Integration\Queues\HmacNotificationEnvelopeAuthenticator;
 use GouveaTech\Notifications\Integration\Queues\PermanentDeliveryException;
 use GouveaTech\Notifications\Integration\Queues\RetryableDeliveryException;
 use GouveaTech\Notifications\Integration\Queues\UncertainDeliveryException;
@@ -132,7 +133,7 @@ final class QueuedDeliveryTest extends TestCase
 
         // A second message for the same delivery (for example from another dispatcher instance) is acknowledged without sending.
         $envelope = new NotificationEnvelope($notification, self::recipient('u1', $tenant), 'chat');
-        $rig->driver->enqueue(Envelope::initial(new Message('notifications.deliver', $envelope->toArray(), 'notifications', 3, null, [],
+        $rig->driver->enqueue(Envelope::initial(new Message('notifications.deliver', $envelope->toArray($rig->envelopeAuthenticator), 'notifications', 3, null, [],
             new TenantIdentity('integer', '2')), $rig->clock->now()));
         self::assertSame(['completed', 'completed'], $rig->drain());
         self::assertCount(1, $chat->deliveries);
@@ -151,33 +152,155 @@ final class QueuedDeliveryTest extends TestCase
         self::assertSame([], $chat->deliveries);
     }
 
-    /** @return iterable<string, array{\Closure(NotificationEnvelope): array<string, mixed>, ?TenantIdentity}> */
+    /** @return iterable<string, array{\Closure(array<string, mixed>): array<string, mixed>, ?TenantIdentity}> */
     public static function hostilePayloads(): iterable
     {
         $tenantTwo = new TenantIdentity('integer', '2');
-        yield 'payload tenant differs from the queue tenant' => [static fn (NotificationEnvelope $e): array => $e->toArray(), $tenantTwo];
-        yield 'recipient swapped, delivery id kept' => [static function (NotificationEnvelope $e): array {
-            $data = $e->toArray();
-            $data['recipient'] = NotificationRecipient::create('attacker', TenantRef::integer(1))->withRoute('chat', 'room')->toArray();
-
-            return $data;
-        }, new TenantIdentity('integer', '1')];
-        yield 'channel swapped' => [static function (NotificationEnvelope $e): array {
-            $data = $e->toArray();
-            $data['channel'] = 'push';
-
-            return $data;
-        }, new TenantIdentity('integer', '1')];
-        yield 'unknown version' => [static function (NotificationEnvelope $e): array {
-            $data = $e->toArray();
-            $data['version'] = 2;
-
-            return $data;
-        }, new TenantIdentity('integer', '1')];
-        yield 'extra field' => [static fn (NotificationEnvelope $e): array => $e->toArray() + ['handler_class' => 'Evil'], new TenantIdentity('integer', '1')];
+        yield 'payload tenant differs from the queue tenant' => [self::unchangedPayload(...), $tenantTwo];
+        yield 'recipient swapped, delivery id kept' => [self::swapRecipient(...), new TenantIdentity('integer', '1')];
+        yield 'channel swapped' => [self::swapChannel(...), new TenantIdentity('integer', '1')];
+        yield 'recipient route changed with delivery id kept' => [self::changeRoute(...), new TenantIdentity('integer', '1')];
+        yield 'notification data changed with delivery id kept' => [self::changeData(...), new TenantIdentity('integer', '1')];
+        yield 'policy kind changed with delivery id kept' => [self::changeKind(...), new TenantIdentity('integer', '1')];
+        yield 'signature removed' => [self::removeSignature(...), new TenantIdentity('integer', '1')];
+        yield 'unknown version' => [self::changeVersion(...), new TenantIdentity('integer', '1')];
+        yield 'extra field' => [self::addExtraField(...), new TenantIdentity('integer', '1')];
     }
 
-    /** @param \Closure(NotificationEnvelope): array<string, mixed> $tamper */
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function unchangedPayload(array $data): array
+    {
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function swapRecipient(array $data): array
+    {
+        $data['recipient_json'] = json_encode(NotificationRecipient::create('attacker', TenantRef::integer(1))->withRoute('chat', 'room')->toArray(), JSON_THROW_ON_ERROR);
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function swapChannel(array $data): array
+    {
+        $data['channel'] = 'push';
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function changeRoute(array $data): array
+    {
+        $recipient = self::decodeObject(self::stringField($data, 'recipient_json'));
+        $routes = $recipient['routes'] ?? null;
+        if (!is_array($routes)) {
+            throw new \LogicException('Test recipient JSON has no routes.');
+        }
+        $routes['chat'] = 'attacker-room';
+        $recipient['routes'] = $routes;
+        $data['recipient_json'] = json_encode($recipient, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function changeData(array $data): array
+    {
+        $notification = self::decodeObject(self::stringField($data, 'notification_json'));
+        $notificationData = $notification['data'] ?? null;
+        if (!is_array($notificationData)) {
+            throw new \LogicException('Test notification JSON has no data.');
+        }
+        $notificationData['order'] = 'attacker-order';
+        $notification['data'] = $notificationData;
+        $data['notification_json'] = json_encode($notification, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function changeKind(array $data): array
+    {
+        $notification = self::decodeObject(self::stringField($data, 'notification_json'));
+        $notification['kind'] = NotificationKind::TRANSACTIONAL->value;
+        $data['notification_json'] = json_encode($notification, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function removeSignature(array $data): array
+    {
+        unset($data['signature']);
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function changeVersion(array $data): array
+    {
+        $data['version'] = 3;
+
+        return $data;
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private static function addExtraField(array $data): array
+    {
+        $data['handler_class'] = 'Evil';
+
+        return $data;
+    }
+
+    /** @param array<mixed> $data */
+    private static function stringField(array $data, string $key): string
+    {
+        $value = $data[$key] ?? null;
+        if (!is_string($value)) {
+            throw new \LogicException('Test payload field is not a string.');
+        }
+
+        return $value;
+    }
+
+    /** @return array<string, mixed> */
+    private static function decodeObject(string $json): array
+    {
+        $value = json_decode($json, true, 32, JSON_THROW_ON_ERROR);
+        if (!is_array($value)) {
+            throw new \LogicException('Test JSON value is not an array.');
+        }
+        $result = [];
+        foreach ($value as $key => $item) {
+            if (!is_string($key)) {
+                throw new \LogicException('Test JSON object has a non-string key.');
+            }
+            $result[$key] = $item;
+        }
+
+        return $result;
+    }
+
+    /** @param \Closure(array<string, mixed>): array<string, mixed> $tamper */
     #[\PHPUnit\Framework\Attributes\DataProvider('hostilePayloads')]
     public function testHostilePayloadsAreDeadLetteredWithoutSending(\Closure $tamper, ?TenantIdentity $queueTenant): void
     {
@@ -185,7 +308,7 @@ final class QueuedDeliveryTest extends TestCase
         $rig = new QueueRig([$chat, new ScriptedChannel('push')]);
         $tenant = TenantRef::integer(1);
         $envelope = new NotificationEnvelope(self::notification(['chat'], $tenant), self::recipient('u1', $tenant), 'chat');
-        $rig->driver->enqueue(Envelope::initial(new Message('notifications.deliver', $tamper($envelope), 'notifications', 3, null, [], $queueTenant), $rig->clock->now()));
+        $rig->driver->enqueue(Envelope::initial(new Message('notifications.deliver', $tamper($envelope->toArray($rig->envelopeAuthenticator)), 'notifications', 3, null, [], $queueTenant), $rig->clock->now()));
 
         self::assertSame(['dead_lettered'], $rig->drain());
         self::assertSame([PermanentDeliveryException::class], array_column(self::failed($rig), 0));
@@ -199,16 +322,17 @@ final class QueuedDeliveryTest extends TestCase
         $notification = self::notification(['chat'], null);
         $rig->ledger->claim(DeliveryId::for($notification, self::recipient('u1', null), 'chat'), $rig->clock->now(), 300);
         $envelope = new NotificationEnvelope($notification, self::recipient('u1', null), 'chat');
-        $handler = new DeliverNotificationHandler($rig->deliverer);
+        $handler = new DeliverNotificationHandler($rig->deliverer, $rig->envelopeAuthenticator);
 
         $this->expectException(DeliveryDeferredException::class);
-        $handler->handle(new \GouveaTech\Queues\JobContext(Envelope::initial(new Message('notifications.deliver', $envelope->toArray()), $rig->clock->now())), $envelope->toArray());
+        $payload = $envelope->toArray($rig->envelopeAuthenticator);
+        $handler->handle(new \GouveaTech\Queues\JobContext(Envelope::initial(new Message('notifications.deliver', $payload), $rig->clock->now())), $payload);
     }
 
     public function testTheHandlerNeedsASharedLedger(): void
     {
         $this->expectException(ConfigurationException::class);
-        new DeliverNotificationHandler(new NotificationDeliverer(new ChannelRegistry(), new TemplateRegistry()));
+        new DeliverNotificationHandler(new NotificationDeliverer(new ChannelRegistry(), new TemplateRegistry()), new HmacNotificationEnvelopeAuthenticator('synthetic-notification-queue-key-for-tests-0123456789'));
     }
 
     public function testQueueMessagesCarryTenantPriorityAndNoContent(): void
@@ -225,6 +349,32 @@ final class QueuedDeliveryTest extends TestCase
         self::assertContains($row['priority'], [9, '9']);
         self::assertIsString($row['payload']);
         self::assertStringNotContainsString('saiu para entrega', $row['payload'], 'rendered content is never queued');
-        self::assertStringContainsString('"tenant":{"type":"integer","value":"1"}', $row['payload']);
+        $document = self::decodeObject($row['payload']);
+        $message = $document['message'] ?? null;
+        if (!is_array($message)) {
+            throw new \LogicException('Stored test message has no message object.');
+        }
+        $payload = $message['payload'] ?? null;
+        if (!is_array($payload)) {
+            throw new \LogicException('Stored test message has no payload.');
+        }
+        $notification = self::decodeObject(self::stringField($payload, 'notification_json'));
+        self::assertSame(['type' => 'integer', 'value' => '1'], $notification['tenant']);
+    }
+
+    public function testMaximumValidNotificationDataDepthSurvivesTheQueueEnvelope(): void
+    {
+        $value = 'depth-ok';
+        for ($depth = 0; $depth < 14; ++$depth) {
+            $value = ['nested' => $value];
+        }
+        $chat = new ScriptedChannel('chat');
+        $rig = new QueueRig([$chat]);
+        $notification = Notification::create('order.shipped', ['order' => 'A-1', 'nested' => $value], ['chat']);
+
+        $rig->enqueue($notification, [self::recipient('u1', null)]);
+
+        self::assertSame(['completed'], $rig->drain());
+        self::assertCount(1, $chat->deliveries);
     }
 }

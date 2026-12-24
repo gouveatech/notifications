@@ -54,6 +54,7 @@ use GouveaTech\Notifications\Inbox\InMemoryInAppStore;
 use GouveaTech\Notifications\Integration\I18n\TranslatorTemplate;
 use GouveaTech\Notifications\Integration\Multitenant\ScopeTenantGuard;
 use GouveaTech\Notifications\Integration\Queues\DeliverNotificationHandler;
+use GouveaTech\Notifications\Integration\Queues\HmacNotificationEnvelopeAuthenticator;
 use GouveaTech\Notifications\Integration\Queues\NotificationQueue;
 use GouveaTech\Notifications\Ledger\PdoDeliveryLedger;
 use GouveaTech\Notifications\Ledger\InMemoryDeliveryLedger;
@@ -211,7 +212,10 @@ $flaky = new class () implements NotificationChannelInterface {
 };
 $asyncDeliverer = new NotificationDeliverer(new ChannelRegistry([new InAppChannel($inboxStore), $flaky]), $templates, null,
     new PdoDeliveryLedger($pdo), null, null, ['pt-BR'], 300, true, $guard);
-$handler = new DeliverNotificationHandler($asyncDeliverer);
+$queueKey = getenv('GTN_NOTIFICATION_QUEUE_KEY');
+// This fallback is only for the local demo. Production producers and workers must read one shared secret from a secret store.
+$queueAuthenticator = new HmacNotificationEnvelopeAuthenticator(is_string($queueKey) && $queueKey !== '' ? $queueKey : 'demo-only-notification-queue-key-0123456789');
+$handler = new DeliverNotificationHandler($asyncDeliverer, $queueAuthenticator);
 $resolver = new class ($handler) implements HandlerResolverInterface {
     public function __construct(private readonly JobHandlerInterface $handler)
     {
@@ -227,7 +231,7 @@ $clock = new GouveaTech\Queues\Clock\SystemClock();
 $processor = new QueueProcessor($driver, $resolver, new ExponentialRetryPolicy(3, 0, 0, 0.0),
     new JobMiddlewarePipeline([new CoreExecutionMiddleware(new Container()), new TenantContextMiddleware($scope, $registry)]), $clock, 60);
 $queue = new Dispatcher($driver, $processor, $clock);
-$notifications = new NotificationQueue($queue, $asyncDeliverer);
+$notifications = new NotificationQueue($queue, $asyncDeliverer, $queueAuthenticator);
 $bruno = NotificationRecipient::create('cliente-bruno', $tenant, 'Bruno Exemplo')->withRoute('sms_gateway_stub', 'stub-1');
 $queued = $scope->run($context($tenant), static fn () => $notifications->queue(
     Notification::create('order.shipped', ['order' => 'Q-7'], ['in_app', 'sms_gateway_stub'], $tenant, 'orders'), [$bruno]));

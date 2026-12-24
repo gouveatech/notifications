@@ -38,12 +38,12 @@ A process that dies between "sent" and "recorded" leaves a `sending` row. The ne
 `NotificationQueue::queue()` routes in the producer (so skipped deliveries are reported at once) and enqueues one `gouveatech/queues` message per delivery:
 
 - handler `notifications.deliver`, queue `notifications` (both configurable);
-- payload: `NotificationEnvelope` version 1 with the notification, the recipient, the channel and the delivery ID (at most the Queues 64 KiB payload limit);
+- payload: `NotificationEnvelope` version 2 with the notification and recipient as bounded JSON strings, the channel, the delivery ID and an HMAC-SHA256 signature over every field (at most the Queues 64 KiB payload limit);
 - tenant: the notification tenant as a Queues `TenantIdentity`, so `TenantContextMiddleware` activates it for the job;
 - priority: `NotificationPriority::queuePriority()` (low 0, normal 3, high 6, urgent 9);
 - idempotency key: `gtn-<delivery id>`, so queueing the same notification twice does not create a second message.
 
-`DeliverNotificationHandler` decodes the envelope, recomputes the delivery ID and refuses a mismatch, checks the tenant, then calls `deliver()` and maps the result to Queues semantics:
+`DeliverNotificationHandler` authenticates the full envelope before decoding it, recomputes the delivery ID, checks the tenant, then calls `deliver()` and maps the result to Queues semantics. The producer and all workers use the same secret of at least 32 bytes, sourced from application secret configuration:
 
 | Result | Queues outcome |
 |---|---|

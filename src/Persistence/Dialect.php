@@ -37,8 +37,8 @@ final class Dialect
     }
 
     /**
-     * An insert that does nothing when the primary key already exists. Returns the SQL; rowCount() is 1 for a new
-     * row and 0 for an existing one on every driver.
+     * An insert that does nothing when the primary key already exists. Callers must not use rowCount() as proof
+     * of insertion on MySQL because PDO::MYSQL_ATTR_FOUND_ROWS can report a matched no-op as one row.
      *
      * @param list<string> $columns
      */
@@ -51,6 +51,14 @@ final class Dialect
             'mysql' => sprintf('INSERT INTO %s (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s = %s', $table, $list, $placeholders, $key, $key),
             default => sprintf('INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (%s) DO NOTHING', $table, $list, $placeholders, $key),
         };
+    }
+
+    /** @param list<string> $columns */
+    public function insert(string $table, array $columns): string
+    {
+        $placeholders = implode(', ', array_map(static fn (string $column): string => ':' . $column, $columns));
+
+        return sprintf('INSERT INTO %s (%s) VALUES (%s)', $table, implode(', ', $columns), $placeholders);
     }
 
     /**
@@ -106,6 +114,14 @@ final class Dialect
         return in_array($state, ['40001', '40P01'], true)
             || in_array($driverCode, [1205, 1213], true) // MySQL lock wait timeout, deadlock
             || ($state === 'HY000' && in_array($driverCode, [5, 6], true)); // SQLite busy, locked
+    }
+
+    public static function isMysqlDuplicateKey(StoreException $e): bool
+    {
+        $previous = $e->getPrevious();
+        $driverCode = $previous instanceof \PDOException && is_array($previous->errorInfo) ? ($previous->errorInfo[1] ?? null) : null;
+
+        return $previous instanceof \PDOException && (string) $previous->getCode() === '23000' && ($driverCode === 1062 || $driverCode === '1062');
     }
 
     /**
