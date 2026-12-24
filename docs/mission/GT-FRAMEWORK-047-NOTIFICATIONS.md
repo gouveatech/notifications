@@ -1,7 +1,7 @@
 # GT-FRAMEWORK-047-NOTIFICATIONS — Implementação do GouveaTech Notifications 0.1.0 (P1)
 
 > **Retomada**
-> Feito e provado: correção documental do Queues (`7a50d08`, CI verde, tag e Release intactas); candidato `gouveatech/notifications` 0.1.0 no `main`, SHA funcional `dfe2f69`, CI 51579265251 verde em 14 de 14 jobs (PHP 8.1–8.5 em Ubuntu e Windows, MySQL 8.4, PostgreSQL 17 e Redis 7.4 reais, consumidor limpo, Code Audit e git-meta).
+> Feito e provado: correção documental do Queues (`7a50d08`, CI verde, tag e Release intactas); candidato `gouveatech/notifications` 0.1.0 no `main`, SHA funcional `54d51b9`, CI 51580956011 verde em 14 de 14 jobs (PHP 8.1–8.5 em Ubuntu e Windows, MySQL 8.4, PostgreSQL 17 e Redis 7.4 reais, consumidor limpo, Code Audit e git-meta).
 > Decisões fechadas: único `require` é o `gouveatech/core`; um registro de entregas (ledger) compartilhado, com transições por comando SQL condicional único; entrega aceita nunca é reenviada e envio interrompido vira `uncertain`, sem repetição; resultado incerto vai para dead letter e nunca entra em retry automático; não há outbox.
 > Bloqueio: nenhum.
 > Próximo passo: auditoria independente P2. Sem tag, Release ou Packagist nesta missão.
@@ -10,8 +10,10 @@
 - **Repositório:** https://github.com/gouveatech/notifications (`C:\xampp\htdocs\gouveatech\notifications`).
 - **Commits:**
   - `ca1b12f`: implementação.
-  - `dfe2f69`: correção da verificação assíncrona do exemplo. É o **SHA funcional** `dfe2f69c6ca9ee3c6760a6c354b145300aa006ea`.
-  - O commit deste relatório.
+  - `dfe2f69`: correção da verificação assíncrona do exemplo.
+  - `34afcd0`: primeira versão deste relatório.
+  - `54d51b9`: o exemplo do worker passa a soltar todas as conexões antes de apagar o banco. É o **SHA funcional** `54d51b9280aa6c009ff70d69d39f6cd83ab308b3`.
+  - O commit desta atualização do relatório.
 - **Veredito do P1:** candidato funcional pronto para a auditoria independente.
 
 ## 1. Correção documental preliminar do Queues (seção 1 da missão)
@@ -201,7 +203,11 @@ CI:
 | Commit | Run | Resultado |
 |---|---|---|
 | `ca1b12f` | 51577928256 | Falhou. Causas: (a) defeito em `examples/demo.php`, que comparava os status da fila numa ordem não garantida (mensagens de mesma prioridade e instante são reservadas pelo `message_id` aleatório), corrigido em `dfe2f69`; (b) HTTP 429 do `codeload.github.com` na instalação em PHP 8.3 e 8.4 no Ubuntu (infraestrutura). Os testes passaram em todos os jobs que chegaram a executá-los, inclusive a integração real. |
-| `dfe2f69` | **51579265251** | **14 de 14 aprovados**: PHP 8.1–8.5 × Ubuntu e Windows; MySQL 8.4, PostgreSQL 17 e Redis 7.4 reais; consumidor limpo em Ubuntu e Windows; Code Audit e git-meta. |
+| `dfe2f69` | 51579265251 | 14 de 14 aprovados. |
+| `34afcd0` | — | Só o relatório. |
+| `54d51b9` | **51580956011** | **14 de 14 aprovados**: PHP 8.1–8.5 × Ubuntu e Windows; MySQL 8.4, PostgreSQL 17 e Redis 7.4 reais; consumidor limpo em Ubuntu e Windows; Code Audit e git-meta. Na tentativa 1, o job PHP 8.2/Ubuntu falhou na instalação por HTTP 429 do `codeload.github.com` (infraestrutura); reexecutado só esse job, a tentativa 2 aprovou. |
+
+Defeito adicional encontrado e corrigido em `54d51b9`: no Windows, o `examples/worker.php` deixava o arquivo SQLite no diretório temporário, porque o resolver ainda guardava a conexão PDO. O exemplo agora solta todas as referências e chama `gc_collect_cycles()` antes de apagar o banco, e avisa se a remoção falhar. Os testes de processo fazem o mesmo antes de apagar o diretório. A suíte repassou localmente com 136 testes e 663 asserções, sem sobra de temporários.
 
 ## 9. Limitações reais
 
