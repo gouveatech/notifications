@@ -1,0 +1,214 @@
+name: Published package regression
+
+# Runs the audited test suite of tag v0.1.0 against gouveatech/notifications 0.1.0 as distributed by Packagist (vendor/), never
+# against the repository sources.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: v0.1.0
+  RELEASE_SHA: 405af00cae3f5f33ce8b0af7927069b42d5c273f
+  # The test suite is the one of the release commit itself.
+  TESTS_SHA: 405af00cae3f5f33ce8b0af7927069b42d5c273f
+
+jobs:
+  published-suite:
+    name: Packagist 0.1.0 on PHP ${{ matrix.php }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        php: ['8.1', '8.2', '8.3', '8.4', '8.5']
+    steps:
+      - name: Check out the release tag history and its test suite
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TESTS_SHA }}
+          path: release
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, pdo_sqlite, curl, openssl
+          coverage: none
+      - name: Install gouveatech/notifications 0.1.0 from Packagist
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir consumer
+          cp -R release/tests consumer/tests
+          cp release/phpunit.xml.dist release/phpunit.integration.xml.dist consumer/
+          cat > consumer/composer.json <<'JSON'
+          {
+            "name": "gouveatech/notifications-published-regression",
+            "description": "Runs the v0.1.0 test suite against the package installed from Packagist.",
+            "license": "MIT",
+            "type": "project",
+            "require": {"gouveatech/notifications": "0.1.0"},
+            "require-dev": {
+              "gouveatech/events": "^0.1.0",
+              "gouveatech/i18n": "^0.1.0",
+              "gouveatech/logging": "^0.1.0",
+              "gouveatech/mailer": "^0.1.1",
+              "gouveatech/multitenant": "^0.1.0",
+              "gouveatech/queues": "^0.1.0",
+              "gouveatech/webhook": "^0.1.1",
+              "gouveatech/workers": "^0.1.0",
+              "phpunit/phpunit": "^10.5",
+              "psr/event-dispatcher": "^1.0",
+              "psr/log": "^3.0"
+            },
+            "autoload-dev": {"psr-4": {"GouveaTech\\Notifications\\Tests\\": "tests/"}},
+            "minimum-stability": "stable",
+            "prefer-stable": true,
+            "config": {"preferred-install": "dist", "allow-plugins": {}}
+          }
+          JSON
+          cd consumer
+          composer update --no-interaction --no-progress --prefer-dist
+          composer validate --strict
+          composer audit --locked
+      - name: Verify the installed package is the release tag, file by file
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C release cat-file -t "refs/tags/${RELEASE_TAG}")" = tag
+          test "$(git -C release rev-parse "refs/tags/${RELEASE_TAG}^{commit}")" = "$RELEASE_SHA"
+          test "$(git -C release rev-parse 'HEAD^{commit}')" = "$TESTS_SHA"
+          git -C release merge-base --is-ancestor "$RELEASE_SHA" "$TESTS_SHA"
+          git -C release diff --exit-code "$RELEASE_SHA" "$TESTS_SHA" -- src examples composer.json
+          cd consumer
+          php -r '$l = json_decode(file_get_contents("composer.lock"), true); foreach ($l["packages"] as $p) { if ($p["name"] === "gouveatech/notifications") { echo $p["version"], " ", $p["source"]["reference"], " ", $p["dist"]["reference"], PHP_EOL; exit($p["version"] === "v0.1.0" && $p["source"]["reference"] === getenv("RELEASE_SHA") && $p["dist"]["reference"] === getenv("RELEASE_SHA") ? 0 : 1); } } exit(1);'
+          mkdir ../archive
+          git -C ../release archive --format=tar "$RELEASE_SHA" | tar -x -C ../archive
+          diff -r ../archive vendor/gouveatech/notifications
+      - name: Run the release suite against the published package
+        shell: bash
+        run: cd consumer && vendor/bin/phpunit --configuration phpunit.xml.dist --fail-on-skipped
+      - name: Run it again with an authoritative classmap
+        shell: bash
+        run: cd consumer && composer dump-autoload --classmap-authoritative && vendor/bin/phpunit --configuration phpunit.xml.dist --fail-on-skipped
+
+  published-services:
+    name: Packagist 0.1.0 with real MySQL, PostgreSQL and Redis
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: notifications
+          MYSQL_USER: notifications
+          MYSQL_PASSWORD: notifications-test-password
+          MYSQL_ROOT_PASSWORD: root-test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot-test-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: notifications
+          POSTGRES_USER: notifications
+          POSTGRES_PASSWORD: notifications-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U notifications -d notifications"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      NOTIFICATIONS_TEST_MYSQL_DSN: mysql:host=127.0.0.1;port=3306;dbname=notifications;charset=utf8mb4
+      NOTIFICATIONS_TEST_MYSQL_USER: notifications
+      NOTIFICATIONS_TEST_MYSQL_PASSWORD: notifications-test-password
+      NOTIFICATIONS_TEST_PGSQL_DSN: pgsql:host=127.0.0.1;port=5432;dbname=notifications
+      NOTIFICATIONS_TEST_PGSQL_USER: notifications
+      NOTIFICATIONS_TEST_PGSQL_PASSWORD: notifications-test-password
+      NOTIFICATIONS_TEST_REDIS_HOST: 127.0.0.1
+      NOTIFICATIONS_TEST_REDIS_PORT: '6379'
+    steps:
+      - name: Check out the release tag history and its test suite
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TESTS_SHA }}
+          path: release
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_mysql, pdo_sqlite, pdo_pgsql, redis, curl, openssl
+          coverage: none
+      - name: Install gouveatech/notifications 0.1.0 from Packagist
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir consumer
+          cp -R release/tests consumer/tests
+          cp release/phpunit.xml.dist release/phpunit.integration.xml.dist consumer/
+          cat > consumer/composer.json <<'JSON'
+          {
+            "name": "gouveatech/notifications-published-regression",
+            "description": "Runs the v0.1.0 test suite against the package installed from Packagist.",
+            "license": "MIT",
+            "type": "project",
+            "require": {"gouveatech/notifications": "0.1.0"},
+            "require-dev": {
+              "gouveatech/events": "^0.1.0",
+              "gouveatech/i18n": "^0.1.0",
+              "gouveatech/logging": "^0.1.0",
+              "gouveatech/mailer": "^0.1.1",
+              "gouveatech/multitenant": "^0.1.0",
+              "gouveatech/queues": "^0.1.0",
+              "gouveatech/webhook": "^0.1.1",
+              "gouveatech/workers": "^0.1.0",
+              "phpunit/phpunit": "^10.5",
+              "psr/event-dispatcher": "^1.0",
+              "psr/log": "^3.0"
+            },
+            "autoload-dev": {"psr-4": {"GouveaTech\\Notifications\\Tests\\": "tests/"}},
+            "minimum-stability": "stable",
+            "prefer-stable": true,
+            "config": {"preferred-install": "dist", "allow-plugins": {}}
+          }
+          JSON
+          cd consumer
+          composer update --no-interaction --no-progress --prefer-dist
+          composer validate --strict
+          php -r '$l = json_decode(file_get_contents("composer.lock"), true); foreach ($l["packages"] as $p) { if ($p["name"] === "gouveatech/notifications") { exit($p["source"]["reference"] === getenv("RELEASE_SHA") && $p["dist"]["reference"] === getenv("RELEASE_SHA") ? 0 : 1); } } exit(1);'
+          cd ..
+          test "$(git -C release cat-file -t "refs/tags/${RELEASE_TAG}")" = tag
+          test "$(git -C release rev-parse "refs/tags/${RELEASE_TAG}^{commit}")" = "$RELEASE_SHA"
+          test "$(git -C release rev-parse 'HEAD^{commit}')" = "$TESTS_SHA"
+          git -C release merge-base --is-ancestor "$RELEASE_SHA" "$TESTS_SHA"
+          git -C release diff --exit-code "$RELEASE_SHA" "$TESTS_SHA" -- src examples composer.json
+          mkdir archive
+          git -C release archive --format=tar "$RELEASE_SHA" | tar -x -C archive
+          diff -r archive consumer/vendor/gouveatech/notifications
+      - name: Run the unit and real-process suite against the published package
+        run: cd consumer && vendor/bin/phpunit --configuration phpunit.xml.dist --fail-on-skipped
+      - name: Run the real-service suite against the published package
+        run: cd consumer && vendor/bin/phpunit --configuration phpunit.integration.xml.dist --fail-on-skipped
