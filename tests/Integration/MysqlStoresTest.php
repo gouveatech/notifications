@@ -26,7 +26,13 @@ final class MysqlStoresTest extends PdoStoreTestCase
 
     public function testDuplicateClaimWithFoundRowsEnabledDoesNotClaimTheExistingDelivery(): void
     {
-        $pdo = Databases::service('mysql', [PDO::MYSQL_ATTR_FOUND_ROWS => true]);
+        $foundRowsAttribute = class_exists(\Pdo\Mysql::class)
+            ? \Pdo\Mysql::ATTR_FOUND_ROWS
+            : PDO::MYSQL_ATTR_FOUND_ROWS;
+        if (!is_int($foundRowsAttribute)) {
+            throw new \LogicException('The PDO MySQL FOUND_ROWS attribute must be an integer.');
+        }
+        $pdo = Databases::service('mysql', [$foundRowsAttribute => true]);
         $prefix = Databases::prefix();
         Databases::install($pdo, $prefix);
         $ledger = new PdoDeliveryLedger($pdo, $prefix);
