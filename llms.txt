@@ -1,0 +1,12 @@
+# GouveaTech Notifications
+
+> PHP 8.1–8.5 multichannel notifications for the GouveaTech Framework: email (gouveatech/mailer), persistent in-app inbox, signed webhooks with anti-SSRF policy (gouveatech/webhook) and custom channels; synchronous or queued (gouveatech/queues, consumed by gouveatech/workers); preferences, i18n templates and tenant isolation. 0.1.0 candidate (`gouveatech/notifications`), requires only gouveatech/core.
+
+- [README](README.md): installation, quick start, channels, preferences, templates, queued delivery, guarantees, tenants, limits.
+- [Architecture](docs/ARCHITECTURE.md): deliverer, ledger states, queue mapping, persistence, operations.
+- [Threat model](docs/THREAT-MODEL.md): trust boundaries and mitigations.
+- [AI agent guidance](docs/ai/README.md): rules for changing and reviewing this package.
+- [Changelog](CHANGELOG.md) and [Security policy](SECURITY.md).
+- Examples: [examples/demo.php](examples/demo.php), [examples/worker.php](examples/worker.php).
+
+Never exactly once: accepted deliveries are not resent and interrupted sends become uncertain instead of being repeated. Not an outbox: queue after your transaction commits. An accepted email means SMTP acceptance only.

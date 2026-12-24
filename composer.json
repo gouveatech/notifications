@@ -1,0 +1,88 @@
+{
+  "name": "gouveatech/notifications",
+  "description": "Multichannel, tenant-isolated notifications for PHP: email, in-app inbox, signed webhooks and custom channels, sync or queued.",
+  "type": "library",
+  "license": "MIT",
+  "keywords": ["notifications", "email", "in-app", "webhook", "multitenant", "queue", "framework"],
+  "homepage": "https://github.com/gouveatech/notifications",
+  "authors": [
+    {
+      "name": "Angelo Gouvea",
+      "homepage": "https://github.com/gouveatech"
+    }
+  ],
+  "support": {
+    "issues": "https://github.com/gouveatech/notifications/issues",
+    "source": "https://github.com/gouveatech/notifications",
+    "security": "https://github.com/gouveatech/notifications/security/policy"
+  },
+  "require": {
+    "php": ">=8.1 <8.6",
+    "gouveatech/core": "^0.1.0"
+  },
+  "require-dev": {
+    "gouveatech/events": "^0.1.0",
+    "gouveatech/i18n": "^0.1.0",
+    "gouveatech/logging": "^0.1.0",
+    "gouveatech/mailer": "^0.1.1",
+    "gouveatech/multitenant": "^0.1.0",
+    "gouveatech/queues": "^0.1.0",
+    "gouveatech/webhook": "^0.1.1",
+    "gouveatech/workers": "^0.1.0",
+    "phpstan/phpstan": "^2.1",
+    "phpunit/phpunit": "^10.5",
+    "psr/event-dispatcher": "^1.0",
+    "psr/log": "^3.0"
+  },
+  "suggest": {
+    "ext-pdo": "Required for the PDO in-app inbox, preference and delivery ledger stores (SQLite, MySQL, PostgreSQL).",
+    "gouveatech/mailer": "^0.1.1 for the email channel.",
+    "gouveatech/webhook": "^0.1.1 for the signed webhook channel with the anti-SSRF destination policy.",
+    "gouveatech/queues": "^0.1.0 for asynchronous delivery with per-channel retry and dead letter.",
+    "gouveatech/workers": "^0.1.0 to consume the notification queue in long-running processes.",
+    "gouveatech/i18n": "^0.1.0 for translator-backed templates.",
+    "gouveatech/multitenant": "^0.1.0 to take the tenant from the validated tenant scope and guard against cross-tenant sends.",
+    "psr/event-dispatcher": "^1.0 to publish notification events through a PSR-14 dispatcher such as gouveatech/events.",
+    "psr/log": "^3.0 to log notification events through a PSR-3 logger such as gouveatech/logging."
+  },
+  "autoload": {
+    "psr-4": {
+      "GouveaTech\\Notifications\\": "src/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "GouveaTech\\Notifications\\Tests\\": "tests/"
+    }
+  },
+  "scripts": {
+    "validate-metadata": "composer validate --strict",
+    "lint": "php scripts/lint.php",
+    "test": "phpunit --configuration phpunit.xml.dist",
+    "test:integration": "phpunit --configuration phpunit.integration.xml.dist",
+    "analyse": "phpstan analyse --no-progress --memory-limit=1G",
+    "security-audit": "composer audit --locked",
+    "demo": [
+      "php examples/demo.php",
+      "php examples/worker.php"
+    ],
+    "check": [
+      "@validate-metadata",
+      "@lint",
+      "@test",
+      "@analyse",
+      "@security-audit",
+      "@demo"
+    ]
+  },
+  "config": {
+    "sort-packages": true,
+    "allow-plugins": {},
+    "platform-check": true,
+    "platform": {
+      "php": "8.1.0"
+    }
+  },
+  "minimum-stability": "stable",
+  "prefer-stable": true
+}
