@@ -80,6 +80,7 @@ abstract class ProcessScenarios extends TestCase
             }
         }
         unset($this->pdo);
+        gc_collect_cycles(); // release every SQLite handle so Windows can delete the files
         ProcessRig::removeDir($this->dir);
     }
 

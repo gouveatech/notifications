@@ -118,6 +118,10 @@ $result = $worker->drain();
 
 $unread = $inbox->unreadCount(new InboxOwner($tenant, 'cliente-ana'), new DateTimeImmutable('now', new DateTimeZone('UTC')));
 echo 'worker stopped: ', $result->reason->value, ', completed: ', $result->stats->jobsCompleted, ', unread in the inbox: ', $unread, PHP_EOL;
-unset($pdo, $inbox, $driver, $queue, $deliverer, $worker, $connections);
-@unlink($file);
+// Close every connection before removing the database: Windows cannot delete a file that is still open.
+unset($pdo, $inbox, $driver, $queue, $deliverer, $resolver, $pipeline, $worker, $connections);
+gc_collect_cycles();
+if (is_file($file) && !unlink($file)) {
+    fwrite(STDERR, "could not remove the example database\n");
+}
 exit($result->stats->jobsCompleted === 2 && $unread === 2 ? 0 : 1);
