@@ -2,7 +2,7 @@
   "name": "gouveatech/notifications",
   "description": "Multichannel, tenant-isolated notifications for PHP: email, in-app inbox, signed webhooks and custom channels, sync or queued.",
   "type": "library",
-  "license": "MIT",
+  "license": "(MIT AND LicenseRef-GouveaTech-Source-Available-1.0)",
   "keywords": ["notifications", "email", "in-app", "webhook", "multitenant", "queue", "framework"],
   "homepage": "https://github.com/gouveatech/notifications",
   "authors": [
@@ -18,7 +18,7 @@
   },
   "require": {
     "php": ">=8.1 <8.6",
-    "gouveatech/core": "^0.1.0"
+    "gouveatech/core": "^0.1.0 || ^0.2.1"
   },
   "require-dev": {
     "gouveatech/events": "^0.1.0",

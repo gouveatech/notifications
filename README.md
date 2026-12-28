@@ -124,3 +124,11 @@ At most 100 recipients per send by default (configurable up to 1000; larger audi
 `composer run check` validates metadata, lints every file, runs unit and real-process tests (two Workers processes against a local SMTP sink and a local webhook receiver; a worker killed mid-send; cross-process ledger races), PHPStan at level max without a baseline, `composer audit` and the examples. `composer run test:integration` runs the same proofs against real MySQL 8.4, PostgreSQL 17 and Redis 7.4. CI covers PHP 8.1–8.5 on Ubuntu and Windows.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md). MIT licensed.
+
+## License
+
+Starting with `v0.2.0`, this package is source-available under the MIT License, Commons Clause 1.0 and
+GouveaTech Commercial Integration and Attribution Addendum 1.0. It permits free use, modification and
+integration into commercial software and SaaS, and restricts selling or hosting the package itself or a
+substantially equivalent derivative. Earlier releases (`v0.1.0`) remain under their original MIT terms. This is not an
+OSI-approved open source license. See [LICENSE](LICENSE).
